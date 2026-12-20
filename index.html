@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Страны Африки — викторина</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#141a2a; --line:#243050; --text:#e8eef7;
+    --muted:#8ea3bb; --accent:#4da3ff; --ok:#2ecc71; --bad:#e74c3c; --warn:#f39c12;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:var(--bg);color:var(--text);}
+  #app{display:flex;height:100vh;}
+
+  #panel{
+    width:380px;flex:0 0 380px;padding:18px;background:var(--panel);
+    border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px;
+    overflow-y:auto;
+  }
+  .title{font-size:19px;font-weight:700;letter-spacing:.3px;}
+  .title span{color:var(--accent);}
+
+  #progress{
+    height:4px;background:#1c2438;border-radius:2px;overflow:hidden;
+  }
+  #progressBar{
+    height:100%;width:0%;
+    background:linear-gradient(90deg,#4da3ff,#2f6fd0);
+    transition:width .45s cubic-bezier(.4,0,.2,1);
+    border-radius:2px;
+  }
+
+  #hud{display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);}
+  #hud span{background:#1c2438;border:1px solid var(--line);border-radius:20px;padding:4px 10px;}
+
+  #content{flex:1;display:flex;flex-direction:column;}
+
+  @keyframes slideIn{
+    from{opacity:0;transform:translateY(10px);}
+    to{opacity:1;transform:translateY(0);}
+  }
+  #content .step,
+  #content .qname,
+  #content .hint,
+  #content .options,
+  #content .show-answer,
+  #content .msg,
+  #content .next{
+    animation:slideIn .32s cubic-bezier(.2,.8,.2,1) both;
+  }
+  #content .qname{animation-delay:.05s;}
+  #content .hint{animation-delay:.1s;}
+  #content .options{animation-delay:.15s;}
+  #content .show-answer{animation-delay:.2s;}
+
+  .step{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--accent);margin-bottom:8px;}
+  .qname{font-size:28px;font-weight:800;line-height:1.15;margin-bottom:10px;}
+  .hint{color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 14px;}
+
+  .options{margin-top:6px;}
+  .opt{
+    display:block;width:100%;padding:12px 15px;margin-bottom:9px;text-align:left;
+    background:#1c2438;border:1px solid var(--line);border-radius:10px;
+    color:var(--text);font-size:15px;cursor:pointer;
+    transition:background .18s, border-color .18s, transform .18s, color .18s, box-shadow .18s;
+  }
+  .opt:hover:not(:disabled){
+    background:#25314d;border-color:var(--accent);transform:translateX(3px);
+    box-shadow:0 2px 10px rgba(77,163,255,.12);
+  }
+  .opt:active:not(:disabled){transform:scale(.98) translateX(0);}
+  .opt:disabled{cursor:default;}
+  .opt.correct{
+    background:rgba(46,204,113,.18);border-color:var(--ok);color:#a8f0c6;
+    animation:correctPulse 1.2s ease-out 2;
+  }
+  .opt.wrong{
+    background:rgba(231,76,60,.18);border-color:var(--bad);color:#ffb3aa;
+    animation:shake .35s ease;
+  }
+
+  @keyframes correctPulse{
+    0%{box-shadow:0 0 0 0 rgba(46,204,113,.55);}
+    70%{box-shadow:0 0 0 12px rgba(46,204,113,0);}
+    100%{box-shadow:0 0 0 0 rgba(46,204,113,0);}
+  }
+  @keyframes shake{
+    0%,100%{transform:translateX(0);}
+    25%{transform:translateX(-5px);}
+    75%{transform:translateX(5px);}
+  }
+
+  .msg{margin-top:12px;padding:11px 14px;border-radius:10px;font-size:14.5px;}
+  .msg.ok{background:rgba(46,204,113,.15);border:1px solid rgba(46,204,113,.5);color:#a8f0c6;}
+  .msg.bad{background:rgba(231,76,60,.15);border:1px solid rgba(231,76,60,.5);color:#ffb3aa;}
+  .msg.info{background:rgba(243,156,18,.15);border:1px solid rgba(243,156,18,.5);color:#ffd590;}
+
+  .next{
+    margin-top:14px;width:100%;padding:13px;border:none;border-radius:10px;
+    background:linear-gradient(135deg,#4da3ff,#2f6fd0);color:#fff;font-size:15px;
+    font-weight:700;cursor:pointer;
+    transition:filter .18s, transform .18s, box-shadow .18s;
+  }
+  .next:hover{
+    filter:brightness(1.12);transform:translateY(-1px);
+    box-shadow:0 4px 14px rgba(77,163,255,.32);
+  }
+  .next:active{transform:translateY(1px) scale(.99);}
+
+  .show-answer{
+    margin-top:10px;width:100%;padding:10px;border-radius:10px;
+    background:transparent;border:1px dashed #3a4a63;color:var(--muted);
+    font-size:13.5px;cursor:pointer;
+    transition:border-color .18s, color .18s, background .18s;
+  }
+  .show-answer:hover{
+    border-color:var(--warn);color:var(--warn);
+    background:rgba(243,156,18,.05);
+  }
+
+  .result{margin:8px 0 4px;}
+  .result .row{display:flex;justify-content:space-between;padding:10px 0;
+    border-bottom:1px solid var(--line);font-size:15px;color:var(--muted);}
+  .result .row b{color:var(--text);font-size:17px;}
+
+  .err{color:#ffb3aa;font-size:14px;line-height:1.5;}
+
+  #map{flex:1;min-width:0;background:#070b16;position:relative;}
+
+  .leaflet-interactive{
+    cursor:pointer;
+    transition:fill .3s ease, fill-opacity .3s ease,
+               stroke .3s ease, stroke-width .3s ease;
+  }
+  .leaflet-interactive.pulse{
+    animation:pulseFill .9s ease-in-out infinite;
+  }
+  @keyframes pulseFill{
+    0%,100%{fill-opacity:.92;}
+    50%{fill-opacity:.45;}
+  }
+
+  .toast{
+    position:absolute;left:50%;bottom:26px;transform:translateX(-50%);
+    background:rgba(20,26,42,.96);border:1px solid var(--line);
+    padding:11px 20px;border-radius:12px;font-size:15px;z-index:1200;
+    box-shadow:0 8px 28px rgba(0,0,0,.55);white-space:nowrap;
+    animation:toastIn .3s cubic-bezier(.2,.9,.3,1.2);
+  }
+  @keyframes toastIn{
+    from{opacity:0;transform:translate(-50%,16px) scale(.96);}
+    to{opacity:1;transform:translate(-50%,0) scale(1);}
+  }
+  .toast.out{animation:toastOut .3s ease-in forwards;}
+  @keyframes toastOut{
+    to{opacity:0;transform:translate(-50%,16px) scale(.96);}
+  }
+
+  @media (max-width:860px){
+    #app{flex-direction:column;}
+    #panel{width:100%;flex:0 0 auto;max-height:52vh;border-right:none;border-bottom:1px solid var(--line);}
+    #map{min-height:48vh;}
+    .qname{font-size:22px;}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <div class="title">🌍 Страны <span>Африки</span></div>
+    <div id="progress"><div id="progressBar"></div></div>
+    <div id="hud"></div>
+    <div id="content">
+      <p class="hint">Загружаем карту…</p>
+    </div>
+  </aside>
+  <main id="map"></main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* =========================================================
+   ДАННЫЕ
+   ========================================================= */
+const COUNTRIES = {
+  DZA:{name:'Алжир',capital:'Алжир'},
+  AGO:{name:'Ангола',capital:'Луанда'},
+  BEN:{name:'Бенин',capital:'Порто-Ново'},
+  BWA:{name:'Ботсвана',capital:'Габороне'},
+  BFA:{name:'Буркина-Фасо',capital:'Уагадугу'},
+  BDI:{name:'Бурунди',capital:'Гитега'},
+  CPV:{name:'Кабо-Верде',capital:'Прая'},
+  CMR:{name:'Камерун',capital:'Яунде'},
+  CAF:{name:'Центральноафриканская Республика',capital:'Банги'},
+  TCD:{name:'Чад',capital:'Нджамена'},
+  COM:{name:'Коморы',capital:'Морони'},
+  COG:{name:'Республика Конго',capital:'Браззавиль'},
+  COD:{name:'Демократическая Республика Конго',capital:'Киншаса'},
+  CIV:{name:'Кот-д’Ивуар',capital:'Ямусукро'},
+  DJI:{name:'Джибути',capital:'Джибути'},
+  EGY:{name:'Египет',capital:'Каир'},
+  GNQ:{name:'Экваториальная Гвинея',capital:'Малабо'},
+  ERI:{name:'Эритрея',capital:'Асмэра'},
+  SWZ:{name:'Эсватини',capital:'Мбабане'},
+  ETH:{name:'Эфиопия',capital:'Аддис-Абеба'},
+  GAB:{name:'Габон',capital:'Либревиль'},
+  GMB:{name:'Гамбия',capital:'Банжул'},
+  GHA:{name:'Гана',capital:'Аккра'},
+  GIN:{name:'Гвинея',capital:'Конакри'},
+  GNB:{name:'Гвинея-Бисау',capital:'Бисау'},
+  KEN:{name:'Кения',capital:'Найроби'},
+  LSO:{name:'Лесото',capital:'Масеру'},
+  LBR:{name:'Либерия',capital:'Монровия'},
+  LBY:{name:'Ливия',capital:'Триполи'},
+  MDG:{name:'Мадагаскар',capital:'Антананариву'},
+  MWI:{name:'Малави',capital:'Лилонгве'},
+  MLI:{name:'Мали',capital:'Бамако'},
+  MRT:{name:'Мавритания',capital:'Нуакшот'},
+  MUS:{name:'Маврикий',capital:'Порт-Луи'},
+  MAR:{name:'Марокко',capital:'Рабат'},
+  MOZ:{name:'Мозамбик',capital:'Мапуту'},
+  NAM:{name:'Намибия',capital:'Виндхук'},
+  NER:{name:'Нигер',capital:'Ниамей'},
+  NGA:{name:'Нигерия',capital:'Абуджа'},
+  RWA:{name:'Руанда',capital:'Кигали'},
+  STP:{name:'Сан-Томе и Принсипи',capital:'Сан-Томе'},
+  SEN:{name:'Сенегал',capital:'Дакар'},
+  SYC:{name:'Сейшельские Острова',capital:'Виктория'},
+  SLE:{name:'Сьерра-Леоне',capital:'Фритаун'},
+  SOM:{name:'Сомали',capital:'Могадишо'},
+  ZAF:{name:'ЮАР',capital:'Претория'},
+  SSD:{name:'Южный Судан',capital:'Джуба'},
+  SDN:{name:'Судан',capital:'Хартум'},
+  TZA:{name:'Танзания',capital:'Додома'},
+  TGO:{name:'Того',capital:'Ломе'},
+  TUN:{name:'Тунис',capital:'Тунис'},
+  UGA:{name:'Уганда',capital:'Кампала'},
+  ZMB:{name:'Замбия',capital:'Лусака'},
+  ZWE:{name:'Зимбабве',capital:'Хараре'},
+  ESH:{name:'Западная Сахара',capital:'Эль-Аюн'}
+};
+
+const TINY = new Set(['CPV','COM','MUS','SYC','STP']);
+
+const AFRICA_BOUNDS = [[-36,-26],[38,56]];
+
+const GEO_URLS = [
+  'https://cdn.jsdelivr.net/gh/johan/world.geo.json@master/countries.geo.json',
+  'https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json'
+];
+
+/* =========================================================
+   СОСТОЯНИЕ
+   ========================================================= */
+let map = null;
+let layers = {};
+let available = new Set();
+let queue = [];
+let qIndex = 0;
+let current = null;
+let phase = 'loading';
+let highlight = {};
+let stats = { mapCorrect:0, mapMax:0, textCorrect:0, textMax:0, shown:0 };
+
+const $content = document.getElementById('content');
+const $hud = document.getElementById('hud');
+const $progressBar = document.getElementById('progressBar');
+
+/* =========================================================
+   УТИЛИТЫ
+   ========================================================= */
+function shuffle(a){
+  for (let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function showToast(text){
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  document.getElementById('map').appendChild(t);
+  setTimeout(() => {
+    t.classList.add('out');
+    setTimeout(() => t.remove(), 320);
+  }, 1400);
+}
+
+function baseStyle(){
+  return { fillColor:'#3a4a5f', fillOpacity:0.92, color:'#8ea3bb', weight:1 };
+}
+
+function refreshStyles(){
+  for (const id in layers){
+    const l = layers[id];
+    const c = highlight[id];
+    if (c) l.setStyle({ fillColor:c, fillOpacity:0.92, color:'#ffffff', weight:2 });
+    else   l.setStyle(baseStyle());
+  }
+}
+
+function highlightCountry(id, color){
+  if (!layers[id]) return;
+  highlight[id] = color;
+  refreshStyles();
+}
+
+function panToCountry(id){
+  const layer = layers[id];
+  if (!layer) return;
+  try{
+    map.flyToBounds(layer.getBounds(), {
+      padding:[40,40], maxZoom:6, duration:0.75, easeLinearity:0.25
+    });
+  }catch(e){}
+}
+
+/* НОВОЕ: возвращаем карту к общему виду Африки */
+function resetMapView(){
+  try{
+    map.flyToBounds(AFRICA_BOUNDS, {
+      padding:[0,0], duration:0.75, easeLinearity:0.25
+    });
+  }catch(e){}
+}
+
+function pulseCountry(id, duration){
+  const layer = layers[id];
+  if (!layer) return;
+  const el = layer.getElement ? layer.getElement() : layer._path;
+  if (!el) return;
+  el.classList.remove('pulse');
+  void el.offsetWidth;
+  el.classList.add('pulse');
+  setTimeout(() => el.classList.remove('pulse'), duration || 2000);
+}
+
+function clearPulses(){
+  document.querySelectorAll('.leaflet-interactive.pulse').forEach(el => {
+    el.classList.remove('pulse');
+  });
+}
+
+/* =========================================================
+   ЗАГРУЗКА ГЕОДАННЫХ
+   ========================================================= */
+async function loadGeo(){
+  let lastErr;
+  for (const url of GEO_URLS){
+    try{
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    }catch(e){ lastErr = e; }
+  }
+  throw lastErr;
+}
+
+async function boot(){
+  if (typeof L === 'undefined'){
+    $content.innerHTML = '<p class="err">Не удалось загрузить библиотеку Leaflet. Проверьте интернет-соединение и обновите страницу.</p>';
+    return;
+  }
+  try{
+    const geo = await loadGeo();
+    const features = geo.features.filter(f => COUNTRIES[f.id]);
+    available = new Set(features.map(f => f.id));
+    initMap(features);
+    startGame();
+  }catch(e){
+    console.error(e);
+    $content.innerHTML = '<p class="err">Не удалось загрузить карту мира (нет доступа к сети).<br>Проверьте подключение и перезагрузите страницу.</p>';
+  }
+}
+
+/* =========================================================
+   КАРТА
+   ========================================================= */
+function initMap(features){
+  map = L.map('map', {
+    attributionControl: false,
+    zoomControl: true,
+    minZoom: 2,
+    maxZoom: 9,
+    maxBounds: [[-70,-70],[70,120]],
+    maxBoundsViscosity: 0.8
+  });
+
+  map.fitBounds(AFRICA_BOUNDS);
+
+  L.geoJSON({ type:'FeatureCollection', features }, {
+    style: baseStyle,
+    onEachFeature: (f, layer) => {
+      layers[f.id] = layer;
+
+      layer.on('click', () => onMapClick(f.id));
+
+      layer.on('mouseover', () => {
+        if (phase === 'map' && !highlight[f.id]){
+          layer.setStyle({ fillColor:'#5b7fa8' });
+        }
+      });
+
+      layer.on('mouseout', () => {
+        const c = highlight[f.id];
+        if (c) layer.setStyle({ fillColor:c, fillOpacity:0.92, color:'#ffffff', weight:2 });
+        else   layer.setStyle(baseStyle());
+      });
+    }
+  }).addTo(map);
+}
+
+/* =========================================================
+   ПОСТРОЕНИЕ ОЧЕРЕДИ ВОПРОСОВ
+   ========================================================= */
+function buildQuestions(){
+  const qs = [];
+  for (const id of Object.keys(COUNTRIES)){
+    const c = COUNTRIES[id];
+    const canMap = available.has(id) && !TINY.has(id);
+
+    if (canMap){
+      qs.push({ type:'map-find',    id, name:c.name });
+      qs.push({ type:'map-capital', id, name:c.name, capital:c.capital });
+    }
+    qs.push({ type:'capital-of', id, name:c.name, capital:c.capital });
+    qs.push({ type:'country-of', id, name:c.name, capital:c.capital });
+  }
+  return shuffle(qs);
+}
+
+/* =========================================================
+   ИГРОВОЙ ЦИКЛ
+   ========================================================= */
+function startGame(){
+  queue = buildQuestions();
+  qIndex = 0;
+  stats = { mapCorrect:0, mapMax:0, textCorrect:0, textMax:0, shown:0 };
+  for (const q of queue){
+    if (q.type === 'map-find' || q.type === 'map-capital') stats.mapMax++;
+    else stats.textMax++;
+  }
+  nextQuestion();
+}
+
+function nextQuestion(){
+  if (qIndex >= queue.length){ endGame(); return; }
+
+  /* НОВОЕ: на каждом новом вопросе возвращаем карту к виду Африки */
+  resetMapView();
+
+  clearPulses();
+  current = queue[qIndex];
+  highlight = {};
+  refreshStyles();
+  renderQuestion();
+  updateHud();
+}
+
+function renderQuestion(){
+  const q = current;
+  let step, title, hint, options = null;
+
+  switch (q.type){
+    case 'map-find':
+      step = 'Найди на карте';
+      title = q.name;
+      hint = 'Кликните по этой стране на карте. Масштаб — колёсиком мыши.';
+      phase = 'map';
+      break;
+    case 'map-capital':
+      step = 'Найди на карте';
+      title = q.capital;
+      hint = 'Кликните на карте по стране, столица которой — ' + q.capital + '.';
+      phase = 'map';
+      break;
+    case 'capital-of':
+      step = 'Выбери столицу';
+      title = q.name;
+      hint = 'Какая столица у этой страны?';
+      options = makeOptions(q.capital, 'capital');
+      phase = 'choice';
+      break;
+    case 'country-of':
+      step = 'Выбери страну';
+      title = q.capital;
+      hint = 'Столица какой страны — ' + q.capital + '?';
+      options = makeOptions(q.name, 'country');
+      phase = 'choice';
+      break;
+  }
+
+  let html = `
+    <div class="step">${step}</div>
+    <div class="qname">${title}</div>
+    <p class="hint">${hint}</p>
+  `;
+
+  if (options){
+    html += '<div class="options">';
+    for (const o of options){
+      html += `<button class="opt" data-value="${o}">${o}</button>`;
+    }
+    html += '</div>';
+  }
+
+  html += '<button class="show-answer" id="showAnswer">👁 Показать ответ</button>';
+
+  $content.innerHTML = html;
+
+  $content.querySelectorAll('.opt').forEach(btn => {
+    btn.addEventListener('click', () => onOptionClick(btn));
+  });
+
+  document.getElementById('showAnswer').addEventListener('click', showAnswer);
+}
+
+function makeOptions(correct, kind){
+  const pool = kind === 'capital'
+    ? Object.keys(COUNTRIES).map(id => COUNTRIES[id].capital)
+    : Object.keys(COUNTRIES).map(id => COUNTRIES[id].name);
+  const unique = [...new Set(pool)];
+  const wrong = shuffle(unique.filter(x => x !== correct)).slice(0, 3);
+  return shuffle([correct, ...wrong]);
+}
+
+/* =========================================================
+   ОТВЕТЫ
+   ========================================================= */
+function onMapClick(id){
+  if (phase !== 'map' || !current) return;
+  const q = current;
+  const ok = (id === q.id);
+
+  if (ok){
+    highlightCountry(q.id, '#2ecc71');
+    pulseCountry(q.id, 1800);
+    panToCountry(q.id);            /* НОВОЕ: зум к верной стране */
+    stats.mapCorrect++;
+    showToast('✅ Верно!');
+  }else{
+    highlightCountry(id, '#e74c3c');
+    highlightCountry(q.id, '#f39c12');
+    showToast('❌ Неверно');
+  }
+
+  phase = 'feedback';
+  removeShowAnswer();
+
+  const msg = document.createElement('div');
+  msg.className = 'msg ' + (ok ? 'ok' : 'bad');
+  msg.textContent = ok
+    ? `✅ Верно! Это ${q.name}.`
+    : `❌ Неверно. Правильная страна — ${q.name}.`;
+  $content.appendChild(msg);
+
+  addNextButton();
+  updateHud();
+}
+
+function onOptionClick(btn){
+  if (phase !== 'choice') return;
+  const q = current;
+  const correct = (q.type === 'capital-of') ? q.capital : q.name;
+  const ok = (btn.dataset.value === correct);
+
+  const buttons = [...$content.querySelectorAll('.opt')];
+  buttons.forEach(b => {
+    b.disabled = true;
+    if (b.dataset.value === correct) b.classList.add('correct');
+  });
+  if (!ok) btn.classList.add('wrong');
+
+  highlightCountry(q.id, '#2ecc71');
+  pulseCountry(q.id, 1800);
+
+  if (ok){
+    stats.textCorrect++;
+    panToCountry(q.id);            /* НОВОЕ: зум к верной стране */
+  }
+
+  phase = 'feedback';
+  removeShowAnswer();
+
+  const msg = document.createElement('div');
+  msg.className = 'msg ' + (ok ? 'ok' : 'bad');
+  msg.textContent = ok
+    ? `✅ Верно! ${answerSentence(q)}.`
+    : `❌ Неверно. ${answerSentence(q)}.`;
+  $content.appendChild(msg);
+
+  addNextButton();
+  updateHud();
+}
+
+/* =========================================================
+   ПОКАЗАТЬ ОТВЕТ
+   ========================================================= */
+function showAnswer(){
+  if (phase !== 'map' && phase !== 'choice') return;
+  const q = current;
+
+  if (phase === 'map'){
+    highlightCountry(q.id, '#f39c12');
+    panToCountry(q.id);
+    pulseCountry(q.id, 2200);
+    showToast('Правильный ответ — ' + q.name);
+  }else{
+    const correct = (q.type === 'capital-of') ? q.capital : q.name;
+    const buttons = [...$content.querySelectorAll('.opt')];
+    buttons.forEach(b => {
+      b.disabled = true;
+      if (b.dataset.value === correct) b.classList.add('correct');
+    });
+    highlightCountry(q.id, '#f39c12');
+    panToCountry(q.id);
+    pulseCountry(q.id, 2200);
+  }
+
+  stats.shown++;
+  phase = 'shown';
+  removeShowAnswer();
+
+  const msg = document.createElement('div');
+  msg.className = 'msg info';
+  msg.textContent = '👁 ' + answerSentence(q) + '.';
+  $content.appendChild(msg);
+
+  addNextButton();
+  updateHud();
+}
+
+function answerSentence(q){
+  switch (q.type){
+    case 'map-find':    return `Это ${q.name}`;
+    case 'map-capital': return `Столица ${q.capital} — у страны ${q.name}`;
+    case 'capital-of':  return `Столица ${q.name} — ${q.capital}`;
+    case 'country-of':  return `Столица ${q.capital} — у страны ${q.name}`;
+  }
+  return '';
+}
+
+function removeShowAnswer(){
+  const el = document.getElementById('showAnswer');
+  if (el) el.remove();
+}
+
+function addNextButton(){
+  const nextBtn = document.createElement('button');
+  nextBtn.className = 'next';
+  nextBtn.textContent = (qIndex + 1 >= queue.length)
+    ? 'Показать результат'
+    : 'Следующий вопрос →';
+  nextBtn.addEventListener('click', () => { qIndex++; nextQuestion(); });
+  $content.appendChild(nextBtn);
+}
+
+/* =========================================================
+   HUD и финал
+   ========================================================= */
+function updateHud(){
+  const total = queue.length || 0;
+  const num = Math.min(qIndex + 1, total);
+
+  $hud.innerHTML = `
+    <span>Вопрос ${num} / ${total}</span>
+    <span>🗺️ Карта: ${stats.mapCorrect} / ${stats.mapMax}</span>
+    <span>🏛️ Столицы: ${stats.textCorrect} / ${stats.textMax}</span>
+    <span>👁 Показано: ${stats.shown}</span>
+  `;
+
+  const pct = total ? (num / total) * 100 : 0;
+  $progressBar.style.width = pct + '%';
+}
+
+function endGame(){
+  phase = 'end';
+  highlight = {};
+  clearPulses();
+  refreshStyles();
+  $progressBar.style.width = '100%';
+
+  const total = queue.length;
+  const sum = stats.mapCorrect + stats.textCorrect;
+  const maxSum = stats.mapMax + stats.textMax;
+  const pct = maxSum ? Math.round(100 * sum / maxSum) : 0;
+
+  let verdict;
+  if (pct >= 90)      verdict = '🔥 Великолепно! Вы знаток Африки!';
+  else if (pct >= 70) verdict = '👏 Очень хорошо!';
+  else if (pct >= 50) verdict = '🙂 Средний результат.';
+  else                verdict = '📚 Стоит повторить материал.';
+
+  $content.innerHTML = `
+    <div class="step">🏁 Игра завершена</div>
+    <div class="qname">${sum} / ${maxSum}</div>
+    <div class="result">
+      <div class="row"><span>🗺️ Верно на карте</span><b>${stats.mapCorrect} / ${stats.mapMax}</b></div>
+      <div class="row"><span>🏛️ Верно столиц</span><b>${stats.textCorrect} / ${stats.textMax}</b></div>
+      <div class="row"><span>👁 Показано ответов</span><b>${stats.shown}</b></div>
+      <div class="row"><span>Итого</span><b>${pct}%</b></div>
+    </div>
+    <div class="msg ok">${verdict}</div>
+    <button class="next" id="again">Играть снова</button>
+  `;
+  document.getElementById('again').addEventListener('click', startGame);
+  updateHud();
+}
+
+/* ========================================================= */
+boot();
+</script>
+</body>
+</html>
